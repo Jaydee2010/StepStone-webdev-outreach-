@@ -22,6 +22,7 @@ import {
   type LocationSelection,
   type WebsiteClassification,
 } from '../types/stepstone.ts';
+import { formatLeadRetentionRemaining } from '../utils/leadRetention.ts';
 
 interface DiscoveryViewProps {
   leads: LeadRecord[];
@@ -516,6 +517,9 @@ export function DiscoveryView({
                 <option value="good_website">Good Website</option>
                 <option value="unknown">Unknown</option>
               </select>
+              <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                Auto-clears after 3d
+              </span>
             </div>
           </div>
 
@@ -610,8 +614,11 @@ export function DiscoveryView({
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 pr-4 pl-3 text-right text-xs text-slate-600 capitalize whitespace-nowrap">
-                          {lead.lead_lifecycle.replace('_', ' ')}
+                        <td className="py-2.5 pr-4 pl-3 text-right text-xs text-slate-600 whitespace-nowrap">
+                          <div className="capitalize">{lead.lead_lifecycle.replace('_', ' ')}</div>
+                          <div className="font-mono text-[10px] text-slate-400">
+                            {formatLeadRetentionRemaining(lead)}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -664,6 +671,9 @@ export function DiscoveryView({
                 <span className="text-slate-500">Inspected</span>
                 <p className="mt-1 font-mono text-sm text-slate-800 tabular-nums">
                   {selectedLead.inspection_date}
+                </p>
+                <p className="text-[11px] font-mono text-slate-400">
+                  {formatLeadRetentionRemaining(selectedLead)}
                 </p>
               </div>
             </div>

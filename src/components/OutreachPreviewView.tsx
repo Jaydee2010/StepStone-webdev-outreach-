@@ -525,7 +525,7 @@ export function OutreachPreviewView({
                         onClick={() =>
                           void onChangeDesignVariant(
                             activeLead.id,
-                            getNextDesignVariantId(activeLead)
+                            getNextDesignVariantId(activeLead, leads)
                           )
                         }
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
@@ -601,6 +601,16 @@ export function OutreachPreviewView({
                     <p className="mt-0.5 font-medium text-slate-900 truncate" title={brandSheet.location}>
                       {brandSheet.location}
                     </p>
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-1 gap-3 border-t border-slate-200/70 pt-3 text-xs sm:grid-cols-2">
+                  <div>
+                    <span className="text-slate-500">Surface &amp; Hero Style</span>
+                    <p className="mt-0.5 font-medium text-slate-800">{brandSheet.heroStyle}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Card &amp; Layout Style</span>
+                    <p className="mt-0.5 font-medium text-slate-800">{brandSheet.cardStyle}</p>
                   </div>
                 </div>
               </div>

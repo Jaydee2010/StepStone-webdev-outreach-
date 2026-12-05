@@ -11,8 +11,13 @@ import {
   findDuplicateLead,
   normalizeCompanyName,
   readDb,
+  readDbWithRetentionStats,
   writeDb,
 } from './storage.ts';
+import {
+  assignUniqueVariantForLead,
+  assignUniqueVariantsForBatch,
+} from '../src/utils/websitePrompt.ts';
 import {
   ALL_STATES_OPTION,
   NIGERIAN_STATES,
@@ -92,10 +97,10 @@ function extractApiError(err: unknown): { status: number; message: string } {
 export function createApiRouter(): express.Router {
   const router = express.Router();
 
-  // Get full persisted workspace state
+  // Get full persisted workspace state (auto-prunes leads older than 3 days)
   router.get('/state', (_req, res) => {
-    const db = readDb();
-    res.json(db);
+    const { db, expiredRemovedCount } = readDbWithRetentionStats();
+    res.json({ ...db, expiredRemovedCount });
   });
 
   // Mode A: State-locked Business Discovery + Website Investigation + Qualification
@@ -162,7 +167,8 @@ export function createApiRouter(): express.Router {
 
       const inspectMode: EngineMode =
         discovery.engineUsed === 'free_directory' && mode !== 'ai' ? 'free' : mode;
-      const verifiedLeads = await inspectAndQualifyBatch(uniqueCandidates, inspectMode);
+      const verifiedLeadsRaw = await inspectAndQualifyBatch(uniqueCandidates, inspectMode);
+      const verifiedLeads = assignUniqueVariantsForBatch(verifiedLeadsRaw, db.leads);
       db.leads = [...verifiedLeads, ...db.leads];
 
       const searchLog: SearchLog = {
@@ -238,7 +244,7 @@ export function createApiRouter(): express.Router {
       }
 
       const mode = normalizeEngineMode(engineMode);
-      const lead = await inspectAndQualifyCandidate(
+      const inspectedLead = await inspectAndQualifyCandidate(
         {
           business_name: business_name.trim(),
           business_category: (business_category || 'Real Estate Company').trim(),
@@ -255,6 +261,11 @@ export function createApiRouter(): express.Router {
         mode !== 'free',
         mode
       );
+
+      const lead: LeadRecord = {
+        ...inspectedLead,
+        mockup_variant_id: assignUniqueVariantForLead(inspectedLead, db.leads),
+      };
 
       db.leads = [lead, ...db.leads];
       writeDb(db);
@@ -485,9 +496,16 @@ export function createApiRouter(): express.Router {
       }
 
       const activePackages = clientPackages ?? db.packages;
-      const result = await generateOutreachForLead(lead, activePackages, mode);
-      const updatedLead: LeadRecord = {
+      const requestedVariant = clientLead?.mockup_variant_id ?? lead.mockup_variant_id;
+      const resolvedVariantId =
+        requestedVariant || assignUniqueVariantForLead(lead, db.leads);
+      const leadWithVariant: LeadRecord = {
         ...lead,
+        mockup_variant_id: resolvedVariantId,
+      };
+      const result = await generateOutreachForLead(leadWithVariant, activePackages, mode);
+      const updatedLead: LeadRecord = {
+        ...leadWithVariant,
         outreach: result.outreach,
         lead_lifecycle: lead.lead_lifecycle === 'new' ? 'outreach_ready' : lead.lead_lifecycle,
       };

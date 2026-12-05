@@ -6,6 +6,7 @@ import type {
   LeadRecord,
   SearchLog,
 } from '../src/types/stepstone.ts';
+import { pruneExpiredLeads } from '../src/utils/leadRetention.ts';
 
 export interface StepstoneDatabase {
   leads: LeadRecord[];
@@ -82,7 +83,10 @@ function createInitialDb(): StepstoneDatabase {
   };
 }
 
-export function readDb(): StepstoneDatabase {
+export function readDbWithRetentionStats(): {
+  db: StepstoneDatabase;
+  expiredRemovedCount: number;
+} {
   const dbPath = getDbFilePath();
   const dir = path.dirname(dbPath);
   try {
@@ -90,26 +94,44 @@ export function readDb(): StepstoneDatabase {
       fs.mkdirSync(dir, { recursive: true });
     }
     if (!fs.existsSync(dbPath)) {
-      const initial = memoryDb ?? createInitialDb();
+      const base = memoryDb ?? createInitialDb();
+      const { activeLeads, expiredCount } = pruneExpiredLeads(base.leads);
+      const initial: StepstoneDatabase = {
+        ...base,
+        leads: activeLeads,
+      };
       fs.writeFileSync(dbPath, JSON.stringify(initial, null, 2), 'utf-8');
       memoryDb = initial;
-      return initial;
+      return { db: initial, expiredRemovedCount: expiredCount };
     }
     const raw = fs.readFileSync(dbPath, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<StepstoneDatabase>;
+    const rawLeads = Array.isArray(parsed.leads) ? parsed.leads : [];
+    const { activeLeads, expiredCount } = pruneExpiredLeads(rawLeads);
     const db: StepstoneDatabase = {
-      leads: Array.isArray(parsed.leads) ? parsed.leads : [],
+      leads: activeLeads,
       packages: parsed.packages ?? DEFAULT_PACKAGES,
       searches: Array.isArray(parsed.searches) ? parsed.searches : [],
     };
     memoryDb = db;
-    return db;
+    if (expiredCount > 0) {
+      fs.writeFileSync(dbPath, JSON.stringify(db, null, 2), 'utf-8');
+    }
+    return { db, expiredRemovedCount: expiredCount };
   } catch {
     if (!memoryDb) {
       memoryDb = createInitialDb();
     }
-    return memoryDb;
+    const { activeLeads, expiredCount } = pruneExpiredLeads(memoryDb.leads);
+    if (expiredCount > 0) {
+      memoryDb = { ...memoryDb, leads: activeLeads };
+    }
+    return { db: memoryDb, expiredRemovedCount: expiredCount };
   }
+}
+
+export function readDb(): StepstoneDatabase {
+  return readDbWithRetentionStats().db;
 }
 
 export function writeDb(db: StepstoneDatabase): void {

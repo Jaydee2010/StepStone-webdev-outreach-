@@ -23,7 +23,12 @@ import {
   type LeadRecord,
   type LocationSelection,
 } from './types/stepstone.ts';
-import { getNextDesignVariantId, resolvePromptConfig } from './utils/websitePrompt.ts';
+import {
+  assignUniqueVariantForLead,
+  assignUniqueVariantsForBatch,
+  getNextDesignVariantId,
+} from './utils/websitePrompt.ts';
+import { pruneExpiredLeads } from './utils/leadRetention.ts';
 
 type WorkspaceTab = 'discovery' | 'outreach' | 'replies' | 'packages';
 
@@ -134,8 +139,8 @@ export default function App() {
     const saved = readLocalJson<string>(LS_ENGINE_KEY, 'auto');
     return saved === 'free' || saved === 'ai' ? saved : 'auto';
   });
-  const [leads, setLeads] = useState<LeadRecord[]>(() =>
-    readLocalJson<LeadRecord[]>(LS_LEADS_KEY, [])
+  const [leads, setLeads] = useState<LeadRecord[]>(
+    () => pruneExpiredLeads(readLocalJson<LeadRecord[]>(LS_LEADS_KEY, [])).activeLeads
   );
   const [packages, setPackages] = useState<AgencyPackagesConfig | null>(() =>
     readLocalJson<AgencyPackagesConfig | null>(LS_PACKAGES_KEY, null)
@@ -163,20 +168,46 @@ export default function App() {
     }
   }, [packages]);
 
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setLeads((prev) => {
+        const { activeLeads, expiredCount } = pruneExpiredLeads(prev);
+        if (expiredCount > 0) {
+          setInfoNotice(
+            `Auto-removed ${expiredCount} lead${expiredCount === 1 ? '' : 's'} older than 3 days from Lead Discovery.`
+          );
+          return activeLeads;
+        }
+        return prev;
+      });
+    }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const fetchInitialState = useCallback(async () => {
     try {
       const res = await fetch('/api/state');
       const data = await parseApiResponse<{
         leads?: LeadRecord[];
         packages?: AgencyPackagesConfig;
+        expiredRemovedCount?: number;
       }>(res);
-      const serverLeads = Array.isArray(data.leads) ? data.leads : [];
-      if (serverLeads.length > 0) {
-        setLeads((prev) => {
-          const seen = new Set(serverLeads.map((l) => l.id));
-          const merged = [...serverLeads, ...prev.filter((l) => !seen.has(l.id))];
-          return merged;
-        });
+      const serverLeads = pruneExpiredLeads(Array.isArray(data.leads) ? data.leads : []).activeLeads;
+      let localExpiredRemoved = 0;
+
+      setLeads((prev) => {
+        const prunedLocal = pruneExpiredLeads(prev);
+        localExpiredRemoved = prunedLocal.expiredCount;
+        const seen = new Set(serverLeads.map((l) => l.id));
+        const merged = [...serverLeads, ...prunedLocal.activeLeads.filter((l) => !seen.has(l.id))];
+        return assignUniqueVariantsForBatch(merged, []);
+      });
+
+      const totalExpiredRemoved = (data.expiredRemovedCount ?? 0) + localExpiredRemoved;
+      if (totalExpiredRemoved > 0) {
+        setInfoNotice(
+          `Auto-removed ${totalExpiredRemoved} lead${totalExpiredRemoved === 1 ? '' : 's'} older than 3 days to keep Lead Discovery uncluttered.`
+        );
       }
       setPackages((prev) => prev ?? data.packages ?? FALLBACK_PACKAGES);
     } catch (err) {
@@ -214,7 +245,10 @@ export default function App() {
       if (discovery.quotaNotice) {
         setInfoNotice(discovery.quotaNotice);
       }
-      setLeads((prev) => [...discovery.leads, ...prev]);
+      setLeads((prev) => [
+        ...assignUniqueVariantsForBatch(discovery.leads, prev),
+        ...prev,
+      ]);
       if (discovery.leads.length > 0) {
         setSelectedLeadId(discovery.leads[0].id);
       }
@@ -276,13 +310,16 @@ export default function App() {
       const targetLead = leads.find((l) => l.id === id);
       const nextVariantId = targetLead
         ? targetLead.outreach
-          ? getNextDesignVariantId(targetLead)
-          : resolvePromptConfig(targetLead).encodedVariantId
+          ? getNextDesignVariantId(targetLead, leads)
+          : targetLead.mockup_variant_id || assignUniqueVariantForLead(targetLead, leads)
         : null;
+      const leadPayload = targetLead
+        ? { ...targetLead, mockup_variant_id: nextVariantId }
+        : undefined;
       const res = await fetch(`/api/leads/${id}/outreach`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lead: targetLead, packages, engineMode }),
+        body: JSON.stringify({ lead: leadPayload, packages, engineMode }),
       });
 
       if (res.status === 409) {
@@ -311,16 +348,6 @@ export default function App() {
         mockup_variant_id: nextVariantId ?? data.lead.mockup_variant_id ?? null,
       };
       setLeads((prev) => prev.map((l) => (l.id === id ? updatedWithVariant : l)));
-      if (nextVariantId) {
-        void fetch(`/api/leads/${id}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            mockup_variant_id: nextVariantId,
-            lead: updatedWithVariant,
-          }),
-        });
-      }
       return true;
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Failed to generate outreach.');
