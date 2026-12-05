@@ -23,7 +23,7 @@ import {
   type LeadRecord,
   type LocationSelection,
 } from './types/stepstone.ts';
-import { getNextMockupPresetId, resolveMockupPreset } from './utils/mockupDesigns.ts';
+import { getNextDesignVariantId, resolvePromptConfig } from './utils/websitePrompt.ts';
 
 type WorkspaceTab = 'discovery' | 'outreach' | 'replies' | 'packages';
 
@@ -33,7 +33,7 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'discovery', label: 'Lead Discovery', icon: Building2 },
-  { id: 'outreach', label: 'Outreach & Mockups', icon: Send },
+  { id: 'outreach', label: 'Outreach & Prompts', icon: Send },
   { id: 'replies', label: 'Reply Handler', icon: MessageSquareReply },
   { id: 'packages', label: 'Packages', icon: Package },
 ];
@@ -276,8 +276,8 @@ export default function App() {
       const targetLead = leads.find((l) => l.id === id);
       const nextVariantId = targetLead
         ? targetLead.outreach
-          ? getNextMockupPresetId(resolveMockupPreset(targetLead).id)
-          : resolveMockupPreset(targetLead).id
+          ? getNextDesignVariantId(targetLead)
+          : resolvePromptConfig(targetLead).encodedVariantId
         : null;
       const res = await fetch(`/api/leads/${id}/outreach`, {
         method: 'POST',

@@ -11,6 +11,7 @@ import { inspectWebsiteUrl, normalizeUrlInput } from './inspector.ts';
 import { discoverFromFinelibDirectory, qualifyFromHttpEvidence } from './directory.ts';
 import { buildNoWebsiteProbeSummary, probeCompanyWebsiteFree } from './domainProbe.ts';
 import { buildPlaybookOutreachForLead, buildPlaybookReply } from './playbook.ts';
+import { buildWebsiteBuildPrompt, getDisplayStateName } from '../src/utils/websitePrompt.ts';
 
 export function isQuotaOrKeyFallbackError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? '');
@@ -951,7 +952,14 @@ export async function generateOutreachForLead(
 
   try {
     const ai = getAiClient();
-    const prompt = `Generate Mode B personalized outreach and a homepage mockup image-generation brief for Stepstone Web Agency (Abuja, Nigeria, run by Jaydee).
+    const stateDisplay = getDisplayStateName(lead.state);
+    const standardTier =
+      packages.tiers.find((t) => t.id === 'standard') ?? packages.tiers[1] ?? packages.tiers[0];
+    const completePrice = standardTier
+      ? `₦${standardTier.priceNaira.toLocaleString('en-NG')}`
+      : '₦100,000';
+
+    const prompt = `Generate Mode B personalized outreach for Stepstone Web Agency (Abuja, Nigeria, run by Jaydee).
 
 PROSPECT DATA (VERIFIED):
 ${JSON.stringify(
@@ -973,17 +981,23 @@ ${JSON.stringify(
       2
     )}
 
-OUR OFFER CONTEXT (do NOT include prices or package lists in first outreach messages):
-- Free homepage preview using the company's actual name before anyone pays.
-- Delivery timeline: ${packages.deliveryTimeline}.
+COMPLETE WEBSITE PRICE: ${completePrice} (Delivery: ${packages.deliveryTimeline}).
+
+REFERENCE STRUCTURE FOR FIRST WHATSAPP MESSAGE (ADAPT NATURALLY TO COMPANY NAME, ${stateDisplay}, INDUSTRY, AND WEBSITE STATUS — e.g. no website vs broken website vs weak/outdated website):
+"Good day,
+
+I came across ${lead.business_name} [where found — online / on Google if verified] and noticed [exact verified website situation — e.g. 'there's no standard website showcasing your properties and services' OR if broken_website 'your listed website isn't loading properly right now to showcase your services' OR if weak_website 'your current website could be upgraded for mobile buyers and direct inquiries']. Many established [industry peers plural, e.g. property developers / real estate companies] in ${stateDisplay} use websites to generate more inquiries and improve credibility.
+
+To show you what's possible, I built a free demo for ${lead.business_name}. It only takes about 30 seconds to check out, and if you'd like the complete website, it costs just ${completePrice}.
+
+Would you like me to send the link?"
 
 STRICT OUTREACH RULES:
 1. Choose angle from: "no_website", "instagram_only", "social_only", "broken_website", "weak_website". Never claim a problem unless inspection_evidence supports it.
-2. FIRST WHATSAPP MESSAGE: Strictly UNDER 60 words, friendly Nigerian business English, greet by company name, mention ONE verified observation, offer free homepage preview, end with ONE easy question, NO prices, max 1 emoji, never pretend to be a customer, never promise sales/clients.
-3. INSTAGRAM MESSAGE: Max 40 words, concise & natural.
-4. FOLLOW-UP 1 (DAY 2): Under 40 words, introduce something useful or ask a relevant question.
-5. FOLLOW-UP 2 (DAY 5): Under 40 words, politely close without pressure.
-6. PREVIEW BRIEF (PART 10): Detailed image-generation brief specifying "${lead.business_name}" as logo text, brand colours note (do not invent branding), suitable Nigerian property image matching ${lead.state}, professional real estate layout, clear headline, property showcase, WhatsApp button, mobile & desktop portrait presentation, explicitly presented as a Concept Homepage Preview.`;
+2. FIRST WHATSAPP MESSAGE: Follow the exact 3-paragraph + closing question tone above, adapted accurately for ${lead.business_name}, ${stateDisplay}, and ${lead.website_status}. Never pretend to be a property buyer and never guarantee a fixed number of sales.
+3. INSTAGRAM MESSAGE: Max 40 words, concise DM version mentioning the 30-second free demo and asking if they want the link.
+4. FOLLOW-UP 1 (DAY 2): Under 40 words, polite check-in on the 30-second demo link.
+5. FOLLOW-UP 2 (DAY 5): Under 40 words, polite no-pressure close.`;
 
     const response = await generateWithFallback(ai, {
       contents: prompt,
@@ -999,7 +1013,6 @@ STRICT OUTREACH RULES:
           instagram_message: { type: Type.STRING },
           followup_1: { type: Type.STRING },
           followup_2: { type: Type.STRING },
-          preview_brief: { type: Type.STRING },
         },
         required: [
           'score',
@@ -1010,13 +1023,12 @@ STRICT OUTREACH RULES:
           'instagram_message',
           'followup_1',
           'followup_2',
-          'preview_brief',
         ],
       },
       primaryThinking: ThinkingLevel.MEDIUM,
     });
 
-    const parsed = parseJsonFromText<ModeBOutreachRecord>(response.text, {
+    const parsed = parseJsonFromText<Omit<ModeBOutreachRecord, 'preview_brief'>>(response.text, {
       score: lead.opportunity_score,
       reason: lead.qualification_reason,
       skip: false,
@@ -1025,7 +1037,6 @@ STRICT OUTREACH RULES:
       instagram_message: '',
       followup_1: '',
       followup_2: '',
-      preview_brief: '',
     });
 
     return {
@@ -1033,6 +1044,7 @@ STRICT OUTREACH RULES:
         ...parsed,
         score: lead.opportunity_score,
         skip: false,
+        preview_brief: buildWebsiteBuildPrompt(lead),
       },
       engineUsed: 'gemini_ai',
       quotaNotice: null,

@@ -877,7 +877,7 @@ export function DiscoveryView({
                   onClick={() => onOpenOutreachTab(selectedLead.id)}
                   className="w-full rounded-lg bg-emerald-800 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-900"
                 >
-                  View Generated Outreach & Homepage Preview
+                  View Outreach & Website Prompt
                 </button>
               ) : (
                 <button
@@ -899,8 +899,8 @@ export function DiscoveryView({
                   <Sparkles className="h-4 w-4" />
                   <span>
                     {generatingOutreachId === selectedLead.id
-                      ? 'Generating Mode B Outreach...'
-                      : 'Generate Mode B Outreach & Preview'}
+                      ? 'Generating Outreach...'
+                      : 'Generate Outreach & Website Prompt'}
                   </span>
                 </button>
               )}

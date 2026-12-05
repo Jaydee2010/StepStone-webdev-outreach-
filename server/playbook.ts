@@ -4,6 +4,7 @@ import type {
   ModeBOutreachRecord,
   OutreachAngle,
 } from '../src/types/stepstone.ts';
+import { buildWebsiteBuildPrompt, getDisplayStateName } from '../src/utils/websitePrompt.ts';
 
 function resolveAngle(lead: LeadRecord): OutreachAngle {
   switch (lead.website_status) {
@@ -18,6 +19,22 @@ function resolveAngle(lead: LeadRecord): OutreachAngle {
     default:
       return 'no_website';
   }
+}
+
+function resolveIndustryPlural(category: string): string {
+  const lower = category.toLowerCase();
+  if (/developer|development|construction/i.test(lower)) return 'property developers';
+  if (/management|facility/i.test(lower)) return 'property management firms';
+  if (/agent|agency|realtor|broker/i.test(lower)) return 'real estate agencies';
+  return 'real estate companies';
+}
+
+function resolveFoundSourcePhrase(lead: LeadRecord): string {
+  const hasGoogle =
+    Boolean(lead.google_business_profile_url) ||
+    (lead.source_urls ?? []).some((u) => /google\.com/i.test(u));
+  if (hasGoogle) return 'on Google';
+  return 'online';
 }
 
 export function buildPlaybookOutreachForLead(
@@ -46,46 +63,59 @@ export function buildPlaybookOutreachForLead(
   }
 
   const angle = resolveAngle(lead);
-  const locationLabel = lead.city ? `${lead.city}, ${lead.state}` : lead.state;
+  const stateDisplay = getDisplayStateName(lead.state);
+  const industryPlural = resolveIndustryPlural(lead.business_category);
+  const foundWhere = resolveFoundSourcePhrase(lead);
 
-  let observation = `I noticed ${lead.business_name} does not appear to have a standalone website yet.`;
-  let igObservation = `noticed you don't have an official website yet.`;
+  const standardTier =
+    packages.tiers.find((t) => t.id === 'standard') ?? packages.tiers[1] ?? packages.tiers[0];
+  const completePrice = standardTier
+    ? `₦${standardTier.priceNaira.toLocaleString('en-NG')}`
+    : '₦100,000';
+
+  let observationSentence = `noticed there's no standard website showcasing your properties and services.`;
+  let igObservation = `noticed there's no standard website showcasing your services yet.`;
+  let demoAction = `I built a free demo for ${lead.business_name}`;
 
   if (angle === 'instagram_only') {
-    observation = `I noticed ${lead.business_name} relies mainly on Instagram without a dedicated property site.`;
-    igObservation = `love your page here, though a dedicated site would support your listings well.`;
+    observationSentence = `noticed you're active on Instagram, with no standard website showcasing your properties and services.`;
+    igObservation = `love your page here, though there's no standard website showcasing your listings yet.`;
   } else if (angle === 'social_only') {
-    observation = `I noticed ${lead.business_name} currently points buyers only to social pages.`;
-    igObservation = `noticed your firm mainly uses social pages without a standalone site.`;
+    observationSentence = `noticed buyers mainly reach your social pages without a standard website showcasing your properties and services.`;
+    igObservation = `noticed there's no standalone website showcasing your listings yet.`;
   } else if (angle === 'broken_website') {
-    observation = `I checked your listed website link and it is not loading properly right now.`;
-    igObservation = `noticed your listed website link appears down right now.`;
+    observationSentence = `noticed your listed website${lead.website_url ? ` (${lead.website_url})` : ''} isn't loading properly right now to showcase your services.`;
+    igObservation = `noticed your listed website isn't loading properly right now.`;
+    demoAction = `I built a fresh working demo for ${lead.business_name}`;
   } else if (angle === 'weak_website') {
-    observation = `I checked your website and saw ways to make property inquiries and WhatsApp contact smoother.`;
-    igObservation = `checked your site and saw a quick way to improve mobile inquiries.`;
+    observationSentence = `noticed your current website could be upgraded so mobile buyers can browse listings and message you more easily.`;
+    igObservation = `noticed your current website could be upgraded for smoother mobile inquiries.`;
+    demoAction = `I built a refreshed demo for ${lead.business_name}`;
   }
 
+  const credibilityBenefit =
+    angle === 'broken_website'
+      ? `rely on fast, working websites to capture more client inquiries and maintain credibility`
+      : `use websites to generate more inquiries and improve credibility`;
+
   const whatsapp_message =
-    `Hello ${lead.business_name} — Jaydee from Stepstone Web Agency. ` +
-    `${observation} ` +
-    `I'd love to design a free homepage preview using your firm's name before you pay anything (${packages.deliveryTimeline.toLowerCase()} delivery if you proceed). ` +
-    `Can I send it? 👋`;
+    `Good day,\n\n` +
+    `I came across ${lead.business_name} ${foundWhere} and ${observationSentence} ` +
+    `Many established ${industryPlural} in ${stateDisplay} ${credibilityBenefit}.\n\n` +
+    `To show you what's possible, ${demoAction}. It only takes about 30 seconds to check out, and if you'd like the complete website, it costs just ${completePrice}.\n\n` +
+    `Would you like me to send the link?`;
 
   const instagram_message =
-    `Hi ${lead.business_name}, Jaydee at Stepstone Web Agency — ${igObservation} ` +
-    `May I send a free homepage concept preview with your firm's name first?`;
+    `Good day! Came across ${lead.business_name} and ${igObservation} ` +
+    `I built a quick 30-second free demo website for you (complete site is ${completePrice}). Would you like me to send the link?`;
 
   const followup_1 =
-    `Hi ${lead.business_name}, quick follow-up from Jaydee. A clean site gives Instagram and Google buyers one trusted place to view your estates and message you on WhatsApp. Want to see the free preview?`;
+    `Good day ${lead.business_name}, just following up on the 30-second free website demo I built for your ${stateDisplay} team. Happy to drop the link whenever you'd like to take a quick look.`;
 
   const followup_2 =
-    `Hello ${lead.business_name}, final check-in on the free homepage concept for ${locationLabel}. No pressure at all — reply anytime if you'd like to review it later.`;
+    `Good day ${lead.business_name}, final check-in regarding the free website demo for ${stateDisplay}. No pressure at all — just let me know anytime if you'd like me to send the link.`;
 
-  const preview_brief =
-    `Create a Concept Homepage Preview presentation (desktop browser + mobile frame side-by-side) for "${lead.business_name}", a real estate firm in ${locationLabel}, Nigeria. ` +
-    `Header: place "${lead.business_name}" cleanly as logo text alongside concise navigation links (Home, Estates, Listings, About, Contact) — do not invent unrelated brand colors or logos; use clean dark slate, warm ivory, and deep forest green accents with natural Nigerian residential estate photography. ` +
-    `Hero section: clear headline tailored to ${lead.business_category} in ${lead.state}, brief trust subheading, and a prominent green WhatsApp Consultation button plus a View Properties button. ` +
-    `Lower showcase: 3 clean placeholder estate listing cards labeled as Concept Layout Samples (without inventing fake past projects or sales claims), plus a simple buyer inspection inquiry strip. Clearly label top corner: "Concept Homepage Preview by Stepstone Web Agency".`;
+  const preview_brief = buildWebsiteBuildPrompt(lead);
 
   return {
     score: lead.opportunity_score,
@@ -126,7 +156,7 @@ export function buildPlaybookReply(params: {
 
   if (/\b(get back|next week|later|busy right now|discuss internally|talk to my partner)\b/i.test(lower)) {
     return {
-      reply: `No problem at all, ${companyGreeting}. Take your time reviewing with your team, and feel free to reach out whenever it's convenient if you'd like to see a free homepage preview.`,
+      reply: `No problem at all, ${companyGreeting}. Take your time reviewing with your team, and feel free to reach out whenever it's convenient if you'd like to review the demo link.`,
       shouldMarkClosed: false,
     };
   }
@@ -135,13 +165,13 @@ export function buildPlaybookReply(params: {
     if (params.packages.authorizePaymentSplit) {
       return {
         reply:
-          `Completely understand budget planning, ${companyGreeting}. Our Basic 1-page package starts at ${fmt(basic.priceNaira)} (delivered in ${params.packages.deliveryTimeline.toLowerCase()}), and if needed we can also arrange a 50/50 payment split — half to begin after you approve the free preview and half on completion. Would starting with Basic or a split on Standard (${fmt(standard.priceNaira)}) work better?`,
+          `Completely understand budget planning, ${companyGreeting}. Our Basic 1-page package starts at ${fmt(basic.priceNaira)} (delivered in ${params.packages.deliveryTimeline.toLowerCase()}), and if needed we can also arrange a 50/50 payment split — half to begin after you approve the demo and half on completion. Would starting with Basic or a split on Standard (${fmt(standard.priceNaira)}) work better?`,
         shouldMarkClosed: false,
       };
     }
     return {
       reply:
-        `I understand completely, ${companyGreeting}. If ${fmt(standard.priceNaira)} is above your current budget, our Basic package is ${fmt(basic.priceNaira)} for a clean, mobile-friendly 1-page site with WhatsApp integration and Google Business Profile setup — and you still get to inspect the free homepage preview first before deciding. Would you like to see how Basic looks?`,
+        `I understand completely, ${companyGreeting}. If ${fmt(standard.priceNaira)} is above your current budget, our Basic package is ${fmt(basic.priceNaira)} for a clean, mobile-friendly 1-page site with WhatsApp integration and Google Business Profile setup — and you still get to check the free demo first before deciding. Would you like to see that option?`,
       shouldMarkClosed: false,
     };
   }
@@ -161,7 +191,7 @@ export function buildPlaybookReply(params: {
         `• Basic (${fmt(basic.priceNaira)}) — ${basic.pagesLabel}, mobile design, WhatsApp CTA & Google Business setup.\n` +
         `• Standard (${fmt(standard.priceNaira)}) — ${standard.pagesLabel}, property gallery, buyer inquiry form, Google Maps & Sheets logging (recommended for established firms).\n` +
         `• Premium (${fmt(premium.priceNaira)}) — ${premium.pagesLabel}, search filters, inspection booking & 1 month listing updates.\n` +
-        `Before you pay anything, I can put together a free homepage preview using your firm's name. Would you like to see that first?`,
+        `Let me know if you'd like me to send the 30-second demo link first.`,
       shouldMarkClosed: false,
     };
   }
@@ -169,14 +199,14 @@ export function buildPlaybookReply(params: {
   if (/\b(clients|buyers|sales|instagram|why do we need|already get inquiries|get us|convert)\b/i.test(lower)) {
     return {
       reply:
-        `Fair question, ${companyGreeting}. A website doesn't guarantee a fixed number of sales on its own, but it gives serious buyers from Instagram, WhatsApp links, and Google one structured place to verify your company, browse estates clearly without scrolling old posts, and reach you directly via WhatsApp or an inquiry form. It also makes any social ads you run look more credible. Would you like a free homepage preview with your company name so you can judge if it helps your positioning?`,
+        `Fair question, ${companyGreeting}. A website doesn't guarantee a fixed number of sales on its own, but it gives serious buyers from Instagram, WhatsApp links, and Google one structured place to verify your company, browse properties clearly without scrolling old posts, and reach you directly via WhatsApp or an inquiry form. It also makes any social ads you run look more credible. Would you like me to send the 30-second demo link so you can judge if it helps your positioning?`,
       shouldMarkClosed: false,
     };
   }
 
   return {
     reply:
-      `Thank you for replying, ${companyGreeting}. I'd be happy to share a free homepage concept preview built around ${params.lead ? params.lead.business_name : 'your real estate firm'} so you can see how your estates and WhatsApp inquiry flow would look online (delivered in ${params.packages.deliveryTimeline.toLowerCase()} if you decide to proceed). Shall I put the preview together for you?`,
+      `Thank you for replying, ${companyGreeting}. Here is the free demo concept tailored for ${params.lead ? params.lead.business_name : 'your real estate firm'} so you can see how your listings and WhatsApp inquiry flow would look online (delivered in ${params.packages.deliveryTimeline.toLowerCase()} if you decide to proceed). Let me know your thoughts once you take a quick look!`,
     shouldMarkClosed: false,
   };
 }
